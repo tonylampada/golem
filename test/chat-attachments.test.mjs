@@ -29,6 +29,10 @@ test('an attached screenshot is uploaded to the conversation and its path reache
     assert.equal((await post(id, { text: '   ', clientMessageId: 'blank' })).status, 400)
     assert.equal((await post(id, { text: '', clientMessageId: 'ghost', attachments: [{ id: '00000000-0000-0000-0000-000000000000.png', name: 'x.png' }] })).status, 400)
     assert.equal((await post(id, { text: '', clientMessageId: 'escape', attachments: [{ id: '../../conversations.json', name: 'x' }] })).status, 400)
+    // A chip a page staged without uploading (golem-ui's placeholder paperclip) says what to do.
+    const stale = await post(id, { text: 'olha', clientMessageId: 'stale', attachments: [{ id: 'att-1765130000000-0', name: 'print.jpg' }] })
+    assert.equal(stale.status, 400)
+    assert.match((await stale.json()).error, /print\.jpg never reached this conversation: reload the page and attach it again/)
 
     assert.equal((await post(id, { text: '', clientMessageId: 'shot', attachments: [{ id: ref.id, name: ref.name, size: ref.size }] })).status, 202)
     for (let i = 0; i < 50 && !sent.length; i++) await new Promise((resolve) => setTimeout(resolve, 20))

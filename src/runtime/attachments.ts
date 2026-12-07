@@ -9,7 +9,7 @@ export const MAX_ATTACHMENT = 20_000_000
 export type Attachment = { id: string; name: string; size?: number }
 
 /** An attachment's id is a uuid plus the extension it was uploaded with: never a caller-made path. */
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/
+const ATTACHMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/
 
 const EXTENSIONS: Record<string, string> = {
   'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/heic': '.heic',
@@ -25,7 +25,7 @@ const TYPES = Object.fromEntries(Object.entries(EXTENSIONS).map(([type, ext]) =>
 export function chatAttachments(directory: string) {
   const folder = (session: string) => join(directory, session)
   const path = (session: string, id: string) => {
-    if (!ID.test(id)) throw new Error(`Unknown attachment ${JSON.stringify(id)}`)
+    if (!ATTACHMENT_ID.test(id)) throw new Error(`Unknown attachment ${JSON.stringify(id)}`)
     return join(folder(session), id)
   }
   return {
@@ -50,8 +50,11 @@ export function chatAttachments(directory: string) {
     /** Each attachment's path on disk; rejects naming the first one this conversation does not have. */
     async resolve(session: string, attachments: Attachment[]) {
       return Promise.all(attachments.map(async (attachment) => {
+        // A chip a tab made without uploading (a page loaded before uploads existed) names no file here.
+        const missing = new Error(`${attachment.name} never reached this conversation: reload the page and attach it again`)
+        if (!ATTACHMENT_ID.test(attachment.id)) throw missing
         const file = path(session, attachment.id)
-        try { await access(file) } catch { throw new Error(`${attachment.name} was not uploaded to this conversation`) }
+        try { await access(file) } catch { throw missing }
         return { name: attachment.name, path: file, size: (await stat(file)).size }
       }))
     },

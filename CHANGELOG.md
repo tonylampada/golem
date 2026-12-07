@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.20
+
+- Fix: a tab still running the page from before 0.2.19 (or a failed message it left in the outbox) sent golem-ui's placeholder chip ids (`att-…`), and the server answered `Unknown attachment "att-…"`. Such a chip is now refused with "<file> never reached this conversation: reload the page and attach it again", and stored messages carrying one are dropped from the outbox instead of retried forever.
+
 ## 0.2.19
 
 - Fix: the chat's paperclip uploaded nothing (golem-ui's built-in one stages a name and a size), a message with only a file was refused ("text must be a non-empty string"), and attachments never reached the agent. The composer now hosts `Upload.Picker` against `PUT /api/sessions/<id>/attachments`, which keeps the file under `.golem/attachments/<conversation>/` (20 MB cap; never the app's `files` store or `authorize`); a message may be only files; and a terminal agent's turn ends with each file's name and path on disk, so claude or codex opens the screenshot itself. The person's bubble shows only the chips. The API assistant (`chat: { provider: 'anthropic' }`) gets no paperclip and refuses attachments until it can take images.

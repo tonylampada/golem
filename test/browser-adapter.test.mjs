@@ -154,6 +154,21 @@ test('restored pending messages become retryable when history has no receipt', a
   assert.equal((await chat.history())[0].delivery, 'failed')
 })
 
+test('a stored message whose chips were never uploaded is dropped instead of retried forever', async () => {
+  const values = new Map([['golem.browser.outbox', JSON.stringify([
+    { id: 'legacy', sessionId: 'session', text: '', attachments: [{ id: 'att-1765130000000-0', name: 'print.jpg', size: 9 }], delivery: 'failed', at: 'now' },
+    { id: 'real', sessionId: 'session', text: '', attachments: [{ id: '0f0e0d0c-0b0a-4908-8706-050403020100.jpg', name: 'print.jpg', size: 9 }], delivery: 'failed', at: 'now' },
+  ])]])
+  globalThis.window = {
+    sessionStorage: { getItem: () => 'session', setItem() {}, removeItem() {} },
+    localStorage: { getItem: (key) => values.get(key) ?? null, setItem(key, value) { values.set(key, value) } },
+  }
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ events: [], status: 'ready' }) })
+  const { chat } = await import(`../src/browser/adapters.ts?legacy-chip=${Date.now()}`)
+  assert.deepEqual((await chat.history()).map(({ id }) => id), ['real'])
+  assert.deepEqual(JSON.parse(values.get('golem.browser.outbox')).map(({ id }) => id), ['real'])
+})
+
 test('a stale tab history merge preserves another tab’s stored outbox message', async () => {
   const values = new Map()
   globalThis.window = {

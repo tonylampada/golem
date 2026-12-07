@@ -37,6 +37,13 @@ export type SessionKind = 'builder' | 'chat' | 'anthropic'
 // This tab remembers one conversation per kind, so the Builder switch comes back to the same one.
 const storageKey = (kind: SessionKind) => `golem.browser.session.${kind}`
 const outboxKey = 'golem.browser.outbox'
+// The ids the dev server gives uploaded chat files (`src/runtime/attachments.ts`): a uuid and an extension.
+const ATTACHMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,8})?$/
+/**
+ * A stored message whose chips were never uploaded (staged by a page from before chat uploads) can
+ * never be delivered: retrying it only repeats the refusal, so it is dropped rather than kept as failed.
+ */
+const deliverable = (message: { attachments?: ChatAttachment[] }) => !message.attachments?.some(({ id }) => !ATTACHMENT_ID.test(id))
 const kinds = ['builder', 'chat', 'anthropic'] as const
 // Until the shell decides the mode, the tab's last conversation of any kind is the shown one.
 let sessionId: string | undefined = (() => {
@@ -51,7 +58,7 @@ export function subscribeBrowserSession(listener: (id: string | undefined) => vo
 type BrowserMessage = ChatMessage & { delivery?: 'pending' | 'failed'; sources?: string[] }
 type OutboxMessage = { id: string; sessionId: string; text: string; attachments?: ChatAttachment[]; delivery?: 'pending' | 'failed'; at: string }
 let outbox: OutboxMessage[] = (() => {
-  try { return (JSON.parse(window.localStorage.getItem(outboxKey) ?? '[]') as OutboxMessage[]).map((message) => ({ ...message, delivery: message.delivery === 'pending' ? 'failed' : message.delivery })) } catch { return [] }
+  try { return (JSON.parse(window.localStorage.getItem(outboxKey) ?? '[]') as OutboxMessage[]).filter(deliverable).map((message) => ({ ...message, delivery: message.delivery === 'pending' ? 'failed' : message.delivery })) } catch { return [] }
 })()
 let messages: BrowserMessage[] = []
 let sessionBackend: string | undefined
@@ -67,7 +74,7 @@ const setStatus = (next: string) => { status = next; statusListeners.forEach((li
 function saveOutbox(confirmed = new Set<string>()): void {
   try {
     const stored = JSON.parse(window.localStorage.getItem(outboxKey) ?? '[]') as OutboxMessage[]
-    const merged = new Map(stored.filter((message) => !confirmed.has(message.id)).map((message) => [message.id, message]))
+    const merged = new Map(stored.filter((message) => deliverable(message) && !confirmed.has(message.id)).map((message) => [message.id, message]))
     for (const message of outbox) if (!confirmed.has(message.id)) merged.set(message.id, message)
     outbox = [...merged.values()]
     window.localStorage.setItem(outboxKey, JSON.stringify(outbox))
