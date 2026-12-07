@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.21
+
+- A screenshot pasted into the chat composer (Ctrl+V) attaches and uploads like one picked with the paperclip: the shell hands golem-ui 0.2.4's `pasted` files to `Upload.Picker`'s `incoming`. Needs golem-ui 0.2.4.
+
 ## 0.2.20
 
 - Fix: a tab still running the page from before 0.2.19 (or a failed message it left in the outbox) sent golem-ui's placeholder chip ids (`att-…`), and the server answered `Unknown attachment "att-…"`. Such a chip is now refused with "<file> never reached this conversation: reload the page and attach it again", and stored messages carrying one are dropped from the outbox instead of retried forever.

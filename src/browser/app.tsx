@@ -13,9 +13,10 @@ import { brainVisible, visibleScreens, type AppScreen, type BrainSetting } from 
 
 const chatAdapters = { chat }
 // The paperclip: a real upload into the conversation, staged as the chips the next message carries.
+// A screenshot pasted into the composer (golem-ui after 0.2.3) uploads the same way.
 // Only a terminal agent gets it, because only it can open a file by its path.
-const attachFiles = (stage: (attachments: Array<{ id: string; name: string; size?: number }>) => void) => (
-  <Upload.Picker config={{ folder: 'chat', maxFiles: 6, maxSizeMb: 20, capture: 'off' }} adapters={{ files: chatFiles }} onPicked={(refs) => stage(refs.map(({ id, name, size }) => ({ id, name, size })))} />
+const attachFiles = (stage: (attachments: Array<{ id: string; name: string; size?: number }>) => void, pasted?: File[]) => (
+  <Upload.Picker config={{ folder: 'chat', maxFiles: 6, maxSizeMb: 20, capture: 'off' }} adapters={{ files: chatFiles }} incoming={pasted} onPicked={(refs) => stage(refs.map(({ id, name, size }) => ({ id, name, size })))} />
 )
 // `Brain` is in golem-ui after 0.1.1; with 0.1.1 installed the panel says so instead of rendering it.
 const Brain = (GolemUI as unknown as { Brain?: (props: { config: { title: string; openLocation?: string }; adapters: { brain: typeof brain } }) => ReactNode }).Brain
