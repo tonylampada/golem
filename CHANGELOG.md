@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.19
+
+- Fix: the chat's paperclip uploaded nothing (golem-ui's built-in one stages a name and a size), a message with only a file was refused ("text must be a non-empty string"), and attachments never reached the agent. The composer now hosts `Upload.Picker` against `PUT /api/sessions/<id>/attachments`, which keeps the file under `.golem/attachments/<conversation>/` (20 MB cap; never the app's `files` store or `authorize`); a message may be only files; and a terminal agent's turn ends with each file's name and path on disk, so claude or codex opens the screenshot itself. The person's bubble shows only the chips. The API assistant (`chat: { provider: 'anthropic' }`) gets no paperclip and refuses attachments until it can take images.
+
 ## 0.2.18
 
 - `claude: { configDir }` in `golem.config.ts` puts an app's Claude Code sessions on their own Claude account: every `claude` it starts gets `CLAUDE_CONFIG_DIR` (on the tmux launch line too, which the server's own env never reached), and transcripts and output styles are read from that directory. Absent, `~/.claude` as before.

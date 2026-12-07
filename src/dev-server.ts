@@ -13,6 +13,7 @@ import { probeSpeech, transcribe } from './backend/speech.ts';
 import { discoverAgents, runtimeState, type AgentName } from './runtime/discovery.ts';
 import { SessionManager, type Session, type SessionBackend, type SessionSnapshot } from './runtime/session.ts';
 import { TmuxBackend, chatInstructions, type HarnessRef } from './runtime/tmux.ts';
+import { chatAttachments, MAX_ATTACHMENT, withAttachments, type Attachment, type ChatAttachments } from './runtime/attachments.ts';
 import { ConversationState } from './runtime/state.ts';
 
 const appRoot = resolve(process.cwd());
@@ -51,6 +52,7 @@ export async function startDevServer(
     return new TmuxBackend(appRoot, backend, ref, { stateDir: join(stateDirectory, 'harness'), api: serverUrl(host, port), window: buildMode ? 'builder' : 'chat', ...(model ? { model } : {}), ...(buildMode ? {} : { instructions: chatInstructions(appRoot, app.app.views.actions()), permissions: chatPermissions(app.config.chat) }) });
   };
   const builder = await builderFlag(stateDirectory);
+  const attachments = chatAttachments(join(stateDirectory, 'attachments'));
   const state = new ConversationState(stateDirectory);
   // Retired conversations are no longer live, but they stay in the file: `save` writes them back beside the rest.
   let retired: SessionSnapshot[] = [];
@@ -112,7 +114,7 @@ export async function startDevServer(
     });
   }
   const server = createServer((request, response) => {
-    void (request.url?.startsWith('/api/app/') || request.url?.startsWith('/api/auth/') ? app.handle(request, response) : request.url?.startsWith('/api/brain/') ? handleBrain(request, response, app, brain) : handleRequest(request, response, sessions, port, host, createBackend, app, chat, builder, icon)).catch((error) => {
+    void (request.url?.startsWith('/api/app/') || request.url?.startsWith('/api/auth/') ? app.handle(request, response) : request.url?.startsWith('/api/brain/') ? handleBrain(request, response, app, brain) : handleRequest(request, response, sessions, port, host, createBackend, app, chat, builder, icon, attachments)).catch((error) => {
       if (!response.headersSent) json(response, 400, { error: error instanceof Error ? error.message : 'Malformed request' });
       else response.destroy();
     });
@@ -176,11 +178,12 @@ async function handleRequest(
   chat: OrdinaryChat,
   builder: BuilderFlag,
   icon: HomeIcon | undefined,
+  attachments: ChatAttachments,
 ): Promise<void> {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     decodeURIComponent(url.pathname);
     if (url.pathname.startsWith('/api/')) {
-      await handleApi(request, response, url, sessions, createBackend, app, chat, builder);
+      await handleApi(request, response, url, sessions, createBackend, app, chat, builder, attachments);
       return;
     }
     let pathname: string;
@@ -266,6 +269,17 @@ async function body(request: import('node:http').IncomingMessage): Promise<unkno
     if (text.length > 100_000) throw new Error('Request body is too large');
   }
   try { return JSON.parse(text || '{}'); } catch { throw new Error('Request body must be valid JSON'); }
+}
+
+async function rawBody(request: import('node:http').IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > limit) throw new Error(`The file is larger than ${limit / 1_000_000} MB`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 // 15 MB is minutes of opus; a recording past it is a mistake, not a dictation.
@@ -359,6 +373,7 @@ async function handleApi(
   app: AppBackend,
   chat: OrdinaryChat,
   builder: BuilderFlag,
+  attachments: ChatAttachments,
 ): Promise<void> {
   const reloadServer = app.reload;
   const { accounts } = app;
@@ -517,6 +532,35 @@ async function handleApi(
     }
     return json(response, 404, { error: 'Unknown API route' });
   }
+  // Files the person attaches to a message: uploaded first, then named by id in the message itself.
+  const attachmentMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/attachments(?:\/([^/]+))?$/);
+  if (attachmentMatch) {
+    const target = sessions.get(attachmentMatch[1]);
+    if (!target || !visible(target)) return json(response, 404, { error: 'Unknown session' });
+    if (request.method === 'PUT' && !attachmentMatch[2]) {
+      if (!mutationAllowed(request)) return json(response, 403, { error: 'Cross-origin mutations are not allowed' });
+      if (target.backend === 'anthropic') return json(response, 400, { error: 'This chat cannot take files yet.' });
+      try {
+        const bytes = await rawBody(request, MAX_ATTACHMENT);
+        const ref = await attachments.put(target.id, url.searchParams.get('name') ?? '', request.headers['content-type'] ?? '', bytes);
+        return json(response, 201, ref);
+      } catch (error) {
+        return json(response, 400, { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    if (request.method === 'GET' && attachmentMatch[2]) {
+      try {
+        const { bytes, contentType } = await attachments.read(target.id, decodeURIComponent(attachmentMatch[2]));
+        // Uploaded bytes are untrusted: never let them run as a page on this origin.
+        response.writeHead(200, { 'Content-Type': contentType, 'Content-Length': bytes.byteLength, 'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=3600' });
+        response.end(bytes);
+      } catch {
+        json(response, 404, { error: 'Unknown attachment' });
+      }
+      return;
+    }
+    return json(response, 404, { error: 'Unknown API route' });
+  }
   const match = url.pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(history|events|interrupt|commands|command))?$/);
   if (!match) return json(response, 404, { error: 'Unknown API route' });
   const session = sessions.get(match[1]);
@@ -582,10 +626,15 @@ async function handleApi(
     if (!mutationAllowed(request)) return json(response, 403, { error: 'Cross-origin mutations are not allowed' });
     try {
       const input = await body(request) as { text?: unknown; clientMessageId?: unknown; attachments?: unknown; view?: unknown };
-      if (typeof input.text !== 'string' || !input.text.trim()) return json(response, 400, { error: 'text must be a non-empty string' });
       if (typeof input.clientMessageId !== 'string' || !input.clientMessageId) return json(response, 400, { error: 'clientMessageId is required' });
-      const attachments = Array.isArray(input.attachments) && input.attachments.every((item) => item && typeof item.id === 'string' && typeof item.name === 'string' && (item.size === undefined || typeof item.size === 'number')) ? input.attachments : undefined;
-      if (input.attachments !== undefined && !attachments) return json(response, 400, { error: 'attachments must contain a name and id' });
+      const attached = Array.isArray(input.attachments) && input.attachments.every((item) => item && typeof item.id === 'string' && typeof item.name === 'string' && (item.size === undefined || typeof item.size === 'number')) ? input.attachments as Attachment[] : undefined;
+      if (input.attachments !== undefined && !attached) return json(response, 400, { error: 'attachments must contain a name and id' });
+      // A message may be only a file: a screenshot says what it needs to.
+      if (typeof input.text !== 'string' || (!input.text.trim() && !attached?.length)) return json(response, 400, { error: 'text must be a non-empty string' });
+      if (attached?.length && session.backend === 'anthropic') return json(response, 400, { error: 'This chat cannot take files yet.' });
+      let files: Awaited<ReturnType<ChatAttachments['resolve']>> = [];
+      try { files = attached?.length ? await attachments.resolve(session.id, attached) : []; }
+      catch (error) { return json(response, 400, { error: error instanceof Error ? error.message : String(error) }); }
       // A chat message carries its sender, fixed here from this request; the turn acts as them.
       // Who owns this conversation, the way `views.useConversations` decides it.
       const owns = session.backend === 'anthropic' ? chatOwner : session.owner ?? (accounts ? null : 'local');
@@ -601,7 +650,7 @@ async function handleApi(
       }
       // A parked conversation takes the app's tmux session back before its agent resumes there.
       if (session.backend !== 'anthropic' && !session.live) await sessions.parkOthers(session.buildMode, session.id);
-      const accepted = await session.accept(input.text, input.clientMessageId, attachments, context);
+      const accepted = await session.accept(input.text, input.clientMessageId, attached?.length ? attached : undefined, context, withAttachments(input.text, files));
       json(response, 202, { status: session.status, duplicate: accepted.duplicate });
       if (!accepted.duplicate && accepted.completion) void accepted.completion.then(
         () => { if (session.buildMode) triggerRebuild(session, reloadServer); },

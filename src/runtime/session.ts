@@ -145,8 +145,11 @@ export class Session {
     if (this.persistenceError) throw this.persistenceError
   }
 
-  /** `context` stays with this message through the queue; a duplicate keeps the first one's. */
-  async accept(text: string, clientMessageId: string, attachments?: SessionEvent['attachments'], context?: TurnContext): Promise<{ duplicate: boolean; completion?: Promise<void> }> {
+  /**
+   * `context` stays with this message through the queue; a duplicate keeps the first one's. `prompt` is
+   * what the agent is sent when it differs from what the person sees, e.g. with where attachments are.
+   */
+  async accept(text: string, clientMessageId: string, attachments?: SessionEvent['attachments'], context?: TurnContext, prompt = text): Promise<{ duplicate: boolean; completion?: Promise<void> }> {
     if (this.closed || this.status === 'starting') throw new Error(`Session ${this.status}`)
     if (!clientMessageId) throw new Error('clientMessageId is required')
     if (this.history.some((event) => event.type === 'user' && event.clientMessageId === clientMessageId)) return { duplicate: true }
@@ -159,7 +162,7 @@ export class Session {
     let resolve!: () => void
     let reject!: (error: Error) => void
     const completion = new Promise<void>((ok, fail) => { resolve = ok; reject = fail })
-    this.pending.push({ text, context, generation, resolve, reject })
+    this.pending.push({ text: prompt, context, generation, resolve, reject })
     this.pump()
     return { duplicate: false, completion }
   }

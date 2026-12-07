@@ -219,3 +219,26 @@ test('the chosen backend starts the session and a restored conversation reports 
   assert.equal(await reloaded.restoreBrowserSession(), true)
   assert.equal(reloaded.currentBrowserBackend(), 'claude')
 })
+
+test('a message that is only an attachment stays in history, in order, as the person sent it', async () => {
+  globalThis.window = {
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+  }
+  const shot = { id: '77d19978-35e2-4dc7-be78-3d00cd06fdb5.png', name: 'tela.png', size: 2291 }
+  globalThis.fetch = async (url) => {
+    if (url === '/api/sessions/latest') return { ok: true, status: 200, json: async () => ({ id: 'saved' }) }
+    if (url === '/api/sessions/saved/history') return { ok: true, status: 200, json: async () => ({ events: [
+      { sequence: 0, type: 'user', text: '', clientMessageId: 'shot', attachments: [shot] },
+      { sequence: 1, type: 'message', text: 'I see a screenshot.' },
+    ], status: 'ready' }) }
+    throw new Error(`unexpected fetch ${url}`)
+  }
+  const { chat, restoreBrowserSession } = await import(`../src/browser/adapters.ts?attachment=${Date.now()}`)
+  assert.equal(await restoreBrowserSession(), true)
+  const history = await chat.history()
+  assert.deepEqual(history.map(({ role, text, attachments }) => ({ role, text, attachments })), [
+    { role: 'user', text: '', attachments: [shot] },
+    { role: 'agent', text: 'I see a screenshot.', attachments: undefined },
+  ])
+})

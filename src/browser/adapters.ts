@@ -1,5 +1,5 @@
 import { refreshIdentity, viewHandlerRegistry, type ViewEvent } from '../client.ts'
-import type { ChatAdapter, ChatAttachment, ChatMessage, IdentityAdapter, NavigationAdapter, Route, User } from 'golem-ui'
+import type { ChatAdapter, ChatAttachment, ChatMessage, FileRef, FilesAdapter, IdentityAdapter, NavigationAdapter, Route, User } from 'golem-ui'
 
 const unavailable = () => Promise.reject(new Error('No agent or identity service is connected.'))
 
@@ -88,8 +88,9 @@ function mergeEvents(events: Array<{ sequence: number; type: string; text?: stri
 
 function fromEvents(events: Array<{ type: string; sequence: number; text?: string; ok?: boolean; status?: string; reason?: string; clientMessageId?: string; attachments?: ChatAttachment[]; sources?: string[] }>): BrowserMessage[] {
   return events.flatMap((event) => {
-    if ((event.type === 'user' || event.type === 'message') && event.text) {
-      return [{ id: event.type === 'user' && event.clientMessageId ? event.clientMessageId : `${event.sequence}`, role: event.type === 'user' ? 'user' : 'agent', text: event.text, attachments: event.attachments, ...(event.sources ? { sources: event.sources } : {}), at: new Date().toISOString() }]
+    // A person's message may be only a file: its chips are the message.
+    if ((event.type === 'user' || event.type === 'message') && (event.text || (event.type === 'user' && event.attachments?.length))) {
+      return [{ id: event.type === 'user' && event.clientMessageId ? event.clientMessageId : `${event.sequence}`, role: event.type === 'user' ? 'user' : 'agent', text: event.text ?? '', attachments: event.attachments, ...(event.sources ? { sources: event.sources } : {}), at: new Date().toISOString() }]
     }
     if (event.type === 'error') return [{ id: `${event.sequence}`, role: 'agent', text: `Error: ${event.text ?? 'Agent failed.'}`, attachments: undefined, at: new Date().toISOString() }]
     if (event.type === 'tool' && event.ok === false) return [{ id: `${event.sequence}`, role: 'agent', text: `An action failed: ${event.text ?? 'unknown error'}`, attachments: undefined, at: new Date().toISOString() }]
@@ -330,6 +331,29 @@ export const chat: ChatAdapter & { retry(messageId: string): Promise<void>; inte
     refresh()
     await deliver(message)
   },
+}
+
+/**
+ * Where the composer's paperclip puts a file: the shown conversation's own attachments, not the app's
+ * file store. The message then names the file by id and the server tells the agent where it is.
+ */
+export const chatFiles: FilesAdapter = {
+  async upload(file, { onProgress }) {
+    if (!sessionId) throw new Error('Wait for the conversation to start, then attach the file again.')
+    const response = await fetch(`/api/sessions/${sessionId}/attachments?${new URLSearchParams({ name: file.name || 'file' })}`, {
+      method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file,
+    })
+    const result = await response.json().catch(() => ({})) as FileRef & { error?: string }
+    if (!response.ok) throw new Error(result.error ?? `Upload failed (${response.status})`)
+    onProgress?.(1)
+    return result
+  },
+  url: async (ref) => `/api/sessions/${sessionId}/attachments/${encodeURIComponent(typeof ref === 'string' ? ref : ref.id)}`,
+  // Taking a chip off only unstages it; the file stays with the conversation, unsent.
+  remove: async () => {},
+  list: async () => [],
+  caption: () => Promise.reject(new Error('Chat attachments have no captions.')),
+  subscribe: () => () => {},
 }
 
 export type { ChatMessage, User }

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react'
 import * as GolemUI from 'golem-ui'
-import { Auth, Chat, Shell } from 'golem-ui'
+import { Auth, Chat, Shell, Upload } from 'golem-ui'
 import * as AppModule from '@golem/app'
 import projectConfig from '@golem/config'
 import { currentSession, identity, type Me } from '../client'
-import { anonymousIdentity, brain, chat, currentBrowserBackend, transcribeAudio, leaveBrowserSession, forgetBrowserSession, navigation, restoreBrowserSession, startBrowserSession, subscribeBrowserSession, subscribeBrowserStatus, type SessionKind } from './adapters'
+import { anonymousIdentity, brain, chat, chatFiles, currentBrowserBackend, transcribeAudio, leaveBrowserSession, forgetBrowserSession, navigation, restoreBrowserSession, startBrowserSession, subscribeBrowserSession, subscribeBrowserStatus, type SessionKind } from './adapters'
 import { Groups } from './groups'
 import { SystemJobs } from './system-jobs'
 import { SourcePanel, SourceReturn, useViewOffers, type OpenSource } from './sources'
@@ -12,6 +12,11 @@ import { Terminal } from './terminal'
 import { brainVisible, visibleScreens, type AppScreen, type BrainSetting } from './roles'
 
 const chatAdapters = { chat }
+// The paperclip: a real upload into the conversation, staged as the chips the next message carries.
+// Only a terminal agent gets it, because only it can open a file by its path.
+const attachFiles = (stage: (attachments: Array<{ id: string; name: string; size?: number }>) => void) => (
+  <Upload.Picker config={{ folder: 'chat', maxFiles: 6, maxSizeMb: 20, capture: 'off' }} adapters={{ files: chatFiles }} onPicked={(refs) => stage(refs.map(({ id, name, size }) => ({ id, name, size })))} />
+)
 // `Brain` is in golem-ui after 0.1.1; with 0.1.1 installed the panel says so instead of rendering it.
 const Brain = (GolemUI as unknown as { Brain?: (props: { config: { title: string; openLocation?: string }; adapters: { brain: typeof brain } }) => ReactNode }).Brain
 // The Shell chrome after golem-ui 29acbd5: a menu row, a settings dropdown, the chat behind a toggle. 0.1.1's
@@ -171,7 +176,7 @@ export function App() {
           {session && (chatting
             ? <><div className="min-h-0 flex-1"><ChatPanel key={session} config={{ agentName: 'Assistant', emptyState: 'Ask about or update what you can see in this app.' }} adapters={chatAdapters} {...speaking} /></div>{offers}{source && !sourceShown && <SourceReturn source={source} onShow={() => setSourceShown(true)} />}</>
             // A terminal agent's offers (`./golem show`) land in the same panel under its chat.
-            : <><div className="min-h-0 flex-1"><ChatPanel key={kind} config={{ agentName: `Golem ${agentNames[sessionBackend ?? 'codex'] ?? sessionBackend}`, emptyState: kind === 'builder' ? `Ask ${agentNames[sessionBackend ?? 'codex'] ?? sessionBackend} to build or change this app.` : 'Ask about this app.' }} adapters={chatAdapters} {...speaking} /></div>{offers}</>)}
+            : <><div className="min-h-0 flex-1"><ChatPanel key={kind} config={{ agentName: `Golem ${agentNames[sessionBackend ?? 'codex'] ?? sessionBackend}`, emptyState: kind === 'builder' ? `Ask ${agentNames[sessionBackend ?? 'codex'] ?? sessionBackend} to build or change this app.` : 'Ask about this app.' }} adapters={chatAdapters} attach={attachFiles} {...speaking} /></div>{offers}</>)}
         </div>
       )}
       canvas={
