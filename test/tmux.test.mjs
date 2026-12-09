@@ -184,6 +184,23 @@ test('installHooks leaves exactly one Stop entry for our script, whatever path t
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test('a hook script in the pnpm store is installed by the project link, which survives an upgrade', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'golem-pnpm-'))
+  const store = path.join(root, 'node_modules', '.pnpm', 'golem-kit@1.0.0', 'node_modules', 'golem-kit')
+  fs.mkdirSync(path.join(store, 'harness'), { recursive: true })
+  fs.writeFileSync(path.join(store, 'harness', 'turnend-hook.js'), '')
+  const session = createRequire(import.meta.url)('../src/runtime/harness/tmux-session.js')
+  const inStore = path.join(store, 'harness', 'turnend-hook.js')
+
+  // No project link (or one to another copy): the store path is all there is.
+  assert.equal(session.upgradePath(inStore), inStore)
+  fs.symlinkSync(path.join('.pnpm', 'golem-kit@1.0.0', 'node_modules', 'golem-kit'), path.join(root, 'node_modules', 'golem-kit'))
+  assert.equal(session.upgradePath(inStore), path.join(root, 'node_modules', 'golem-kit', 'harness', 'turnend-hook.js'))
+  // A path outside any pnpm store is left alone.
+  assert.equal(session.upgradePath('/opt/golem/src/hook.js'), '/opt/golem/src/hook.js')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
 test('the turn-end hook keys its file by the window it actually ran in, not the one baked in at install', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'golem-turnend-'))
   const bin = path.join(dir, 'bin')

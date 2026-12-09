@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.22
+
+- Fix: after upgrading golem-kit under pnpm, a claude or codex agent left running kept calling its turn-end hook at the old versioned store path (`node_modules/.pnpm/golem-kit@X/…`), which the upgrade deleted. Every turn end failed with MODULE_NOT_FOUND, so the chat waited on a turn that never ended and the next message sat until someone pressed Stop. The hook and the codex notify relay are now installed by the project's `node_modules/golem-kit` link, which follows upgrades.
+
 ## 0.2.21
 
 - A screenshot pasted into the chat composer (Ctrl+V) attaches and uploads like one picked with the paperclip: the shell hands golem-ui 0.2.4's `pasted` files to `Upload.Picker`'s `incoming`. Needs golem-ui 0.2.4.

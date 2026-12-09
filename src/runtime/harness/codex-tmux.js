@@ -55,7 +55,7 @@ const t = require('./tmux.js');
 const s = require('./tmux-session.js');
 const { codexStatus, SLASH_COMMANDS, helpText, formatStatus } = require('./agent-status.js');
 
-const NOTIFY_SCRIPT = path.join(__dirname, 'codex-notify.js');
+const NOTIFY_SCRIPT = s.upgradePath(path.join(__dirname, 'codex-notify.js'));
 const TRUST_RE = /Do you trust the contents of this directory|Yes, continue/;
 
 // UI_READY_RE matches signatures only the codex main UI renders: the intro

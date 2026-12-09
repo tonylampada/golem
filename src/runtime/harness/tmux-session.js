@@ -528,6 +528,26 @@ async function paneInput(ref, input = {}) {
 // untestable — deleting the delete kept every other assertion green.
 function openFeedCount() { return feeds.size; }
 
+// golem: upgradePath(script) — the path a long-lived agent should run one of our scripts by. Under
+// pnpm, __dirname is the versioned store copy (node_modules/.pnpm/golem-kit@X/node_modules/golem-kit/…),
+// which the next upgrade deletes while the agent, holding the path in its hook or launch line, keeps
+// running: every turn end then fails with MODULE_NOT_FOUND and the session waits on a turn that never
+// ends. The project's node_modules/golem-kit link follows upgrades, so it is used whenever it leads to
+// this same file.
+function upgradePath(script) {
+  const marker = `${path.sep}node_modules${path.sep}.pnpm${path.sep}`;
+  const at = script.indexOf(marker);
+  const pkg = `${path.sep}node_modules${path.sep}golem-kit${path.sep}`;
+  const inner = script.lastIndexOf(pkg);
+  if (at < 0 || inner < at) return script;
+  const stable = path.join(script.slice(0, at), 'node_modules', 'golem-kit', script.slice(inner + pkg.length));
+  try {
+    return fs.realpathSync(stable) === fs.realpathSync(script) ? stable : script;
+  } catch {
+    return script;
+  }
+}
+
 module.exports = {
   SHELLS,
   stateDirOf,
@@ -553,4 +573,5 @@ module.exports = {
   paneSnapshot,
   paneInput,
   openFeedCount,
+  upgradePath,
 };

@@ -49,7 +49,7 @@ const t = require('./tmux.js');
 const s = require('./tmux-session.js');
 const { claudeHome, claudeStatus, claudeProjectSlug, SLASH_COMMANDS, helpText, formatStatus } = require('./agent-status.js');
 
-const HOOK_SCRIPT = path.join(__dirname, 'turnend-hook.js');
+const HOOK_SCRIPT = s.upgradePath(path.join(__dirname, 'turnend-hook.js'));
 const TRUST_RE = /Yes, I trust this folder|Quick safety check/;
 
 // RESUME_RE — the picker `claude --resume` shows when the transcript is big
