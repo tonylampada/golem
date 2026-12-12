@@ -25,6 +25,8 @@ export type SessionBackend = {
   harnessRef?(): unknown
   /** Conversation state a backend keeps itself, saved with the conversation and handed back on restore. */
   transcript?(): unknown
+  /** Whether the agent behind a terminal backend is still running; one tmux question, asked on a status read. */
+  alive?(): Promise<boolean>
   /** The agent's live terminal screen, when the backend has one to show (the tmux backend). */
   pane?(): PaneAccess | undefined
   /** Slash commands the harness honours, and their runner; the reply is the strip's system text. */
@@ -76,6 +78,7 @@ export class Session {
   /** The browser view the last message came from, so a terminal agent's offers reach that tab. Not saved. */
   view: string | undefined
   private workerStarted = false
+  private workerStarting: Promise<void> | undefined
   private persistence = Promise.resolve()
   private persistenceError: Error | undefined
   private readonly pendingReceipts = new Map<string, { event: SessionEvent; receipt: Promise<void> }>()
@@ -194,6 +197,22 @@ export class Session {
 
   /** The agent is running: a tmux session exists for this conversation. */
   get live(): boolean { return this.workerStarted && !this.closed }
+
+  /**
+   * The status a browser reads, made honest first: a `ready` conversation whose agent's terminal died
+   * (a reboot, a killed tmux) reads `stopped`. Its next message, or opening its Terminal, brings it back.
+   */
+  async checkedStatus(): Promise<SessionStatus> {
+    if (this.status === 'ready' && !this.closed && !this.active && !this.pending.length && this.worker.alive && !(await this.worker.alive().catch(() => true))) this.setStatus('stopped')
+    return this.status
+  }
+
+  /** Starts a restored conversation's agent without a message, for its Terminal popup, and reads `ready` again. */
+  async wake(): Promise<void> {
+    if (this.closed || this.status === 'starting') return
+    if (!this.live) await this.startWorker()
+    if (this.status === 'stopped') this.setStatus('ready')
+  }
 
   /**
    * Kills the worker but keeps the conversation: history and the harness ref (with its resume id) stay
@@ -324,11 +343,11 @@ export class Session {
     return this.workerShutdownPromise
   }
 
-  private async startWorker(): Promise<boolean> {
-    if (this.workerStarted) return false
-    await this.worker.start((event) => this.receive(event), this.id)
-    this.workerStarted = true
-    return true
+  private async startWorker(): Promise<void> {
+    if (this.workerStarted) return
+    // A message and the Terminal popup may both start a restored agent: they share one start.
+    this.workerStarting ??= this.worker.start((event) => this.receive(event), this.id).then(() => { this.workerStarted = true }).finally(() => { this.workerStarting = undefined })
+    await this.workerStarting
   }
 
   private recoverInterrupted(): void {
