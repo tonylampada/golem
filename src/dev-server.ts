@@ -510,7 +510,7 @@ async function handleApi(
     const wantChat = url.searchParams.get('chat') === '1';
     const latest = sessions.latest((session) => session.backend !== 'anthropic' && session.buildMode === !wantChat && visible(session));
     if (!latest) return json(response, 404, { error: 'No saved build conversation' });
-    json(response, 200, { id: latest.id, backend: latest.backend, status: latest.status });
+    json(response, 200, { id: latest.id, backend: latest.backend, status: await latest.checkedStatus() });
     return;
   }
   // The Terminal popup: the agent's live screen (SSE frames) and raw keystrokes into it.
@@ -518,7 +518,14 @@ async function handleApi(
   if (paneMatch) {
     const target = sessions.get(paneMatch[1]);
     if (!target || !visible(target)) return json(response, 404, { error: 'Unknown session' });
-    if (request.method === 'GET' && paneMatch[2] === 'stream') return paneStream(request, response, target);
+    if (request.method === 'GET' && paneMatch[2] === 'stream') {
+      // An agent whose terminal died comes back before its screen is shown, the way its next message would bring it.
+      if (target.backend !== 'anthropic' && !(await target.worker.alive?.().catch(() => true) ?? true)) {
+        if (!target.live) await sessions.parkOthers(target.buildMode, target.id);
+        await target.wake().catch(() => {});
+      }
+      return paneStream(request, response, target);
+    }
     if (request.method === 'POST' && paneMatch[2] === 'input') {
       if (!mutationAllowed(request)) return json(response, 403, { error: 'Cross-origin mutations are not allowed' });
       const pane = target.worker.pane?.();
@@ -590,7 +597,8 @@ async function handleApi(
     }
   }
   if (request.method === 'GET' && match[2] === 'history') {
-    json(response, 200, { events: session.history, status: session.status, backend: session.backend });
+    const status = await session.checkedStatus();
+    json(response, 200, { events: session.history, status, backend: session.backend });
     return;
   }
   if (request.method === 'GET' && match[2] === 'events') {

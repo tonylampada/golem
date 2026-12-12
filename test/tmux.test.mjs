@@ -284,3 +284,55 @@ test('claude: CLAUDE_CONFIG_DIR rides the launch line and moves transcripts and 
   fs.writeFileSync(path.join(home, 'output-styles', 'terse.md'), '---\nname: Terse\n---\nBe brief.\n')
   assert.ok(claude.outputStyles({}).some((style) => style.value === 'Terse'), 'user output styles come from the config dir')
 })
+
+test('an agent whose terminal died comes back on its next message, with its memory, and says so in the chat (MNC-331)', async () => {
+  fake.reset()
+  const session = new Session('claude', new TmuxBackend('/tmp/my.app', 'claude', undefined, { harness: fake, api: 'http://127.0.0.1:1', window: 'chat' }), 'abc', false)
+  await session.start()
+  await session.send('remember 42')
+  const ref = session.snapshot().harness
+  fake.kill(ref) // the machine rebooted under a live conversation
+  assert.equal(await session.checkedStatus(), 'stopped', 'a dead pane does not read ready')
+
+  await session.send('what number?')
+  assert.deepEqual(fake.transcript(ref).slice(-2), ['remember 42', 'what number?'], 'resumed, not respawned')
+  assert.equal(await fake.alive(ref), true)
+  assert.equal(await session.checkedStatus(), 'ready')
+  assert.ok(session.history.some((event) => event.type === 'message' && /assistant's terminal had stopped, so I brought it back/.test(event.text)))
+})
+
+test('a pane that dies under the typing is brought back once and typed again; a second failure is an error (MNC-331)', async () => {
+  fake.reset()
+  let dying = 1
+  const harness = { ...fake, send: async (ref, text) => { if (dying-- > 0) fake.kill(ref); return fake.send(ref, text) } }
+  const session = new Session('claude', new TmuxBackend('/tmp/my.app', 'claude', undefined, { harness, api: 'http://127.0.0.1:1', window: 'builder' }), 'abc', true)
+  await session.start()
+  await session.send('hello')
+  assert.equal(fake.transcript(session.snapshot().harness).at(-1), 'hello')
+
+  dying = 2
+  await assert.rejects(session.send('again'), /not alive/)
+})
+
+test('the Terminal popup brings a dead pane back before it opens it (MNC-331)', async () => {
+  fake.reset()
+  const backend = new TmuxBackend('/tmp/my.app', 'claude', undefined, { harness: fake, api: 'http://127.0.0.1:1', window: 'builder' })
+  const session = new Session('claude', backend, 'abc', true)
+  await session.start()
+  const ref = session.snapshot().harness
+  fake.kill(ref)
+  const frames = []
+  const handle = await backend.pane().open((frame) => frames.push(frame))
+  handle.close()
+  assert.equal(await fake.alive(ref), true)
+  assert.match(frames[0], /fake pane/)
+
+  // After a restart nothing is started yet: waking the conversation resumes it the way a message would.
+  await session.dispose()
+  fake.kill(ref)
+  const restored = Session.restore(session.snapshot(), new TmuxBackend('/tmp/my.app', 'claude', ref, { harness: fake, window: 'builder' }))
+  assert.equal(await restored.checkedStatus(), 'stopped')
+  await restored.wake()
+  assert.equal(await fake.alive(ref), true)
+  assert.equal(restored.status, 'ready')
+})

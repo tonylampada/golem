@@ -95,6 +95,8 @@ export class TmuxBackend implements SessionBackend {
   private unsubscribe: (() => void) | undefined
   private readonly harness: Harness
   private readonly opts: TmuxOptions
+  /** The harness launch options `start` built, kept for `revive`. */
+  private launch: { session: string; window?: string; [option: string]: unknown } | undefined
 
   private readonly cwd: string
   private readonly agent: AgentName
@@ -109,7 +111,7 @@ export class TmuxBackend implements SessionBackend {
 
   async start(emit: (event: BackendEvent) => void, sessionId: string): Promise<void> {
     this.emit = emit
-    const opts = {
+    this.launch = {
       stateDir: this.opts.stateDir ?? resolve(this.cwd, '.golem/harness'),
       session: tmuxSessionName(this.cwd),
       window: this.opts.window,
@@ -124,31 +126,51 @@ export class TmuxBackend implements SessionBackend {
       ],
     }
     try {
-      // A ref saved under an older naming (`golem-<uuid>`) comes back in the app's fixed session: only
-      // resumeId carries continuity, and the stray session, if still up, would break one-session-per-app.
-      if (this.ref && this.ref.session !== opts.session) {
-        await this.harness.kill(this.ref)
-        this.ref = { ...this.ref, session: opts.session, window: opts.window }
-      }
-      // A conversation saved before windows existed owned the whole session: pin it to its window first.
-      if (this.ref && !this.ref.window && opts.window) this.ref = (await this.harness.adoptWindow?.(this.ref, opts.window)) ?? this.ref
-      // A dead agent whose transcript is gone (claude deletes old ones) cannot be resumed: start a fresh
-      // conversation with the charter, under a new resume id, instead of failing on the stale one.
-      if (this.ref && this.harness.resumable && !(await this.harness.alive?.(this.ref)) && !(await this.harness.resumable(this.ref, opts))) this.ref = undefined
-      // Whoever starts in a window owns it. A previous occupant without a live Session (parked before the
-      // last restart, never resumed since) still holds `session:window` in tmux; it resumes through its own
-      // ref later, so clearing the window here loses nothing and spares spawn the "already exists" error.
-      if (!this.ref && opts.window) await this.harness.kill({ harness: this.agent, session: opts.session, cwd: this.cwd, window: opts.window })
-      this.ref = this.ref ? await this.harness.resume(this.ref, opts) : await this.harness.spawn(this.cwd, this.opts.instructions ?? builderInstructions(this.cwd), opts)
+      await this.revive(false)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       emit({ type: 'error', message: `${this.agent} session failed to start: ${message}` })
       throw error
     }
+  }
+
+  /**
+   * Resumes the ref (or spawns a fresh conversation when there is none to resume) and listens for its
+   * turn ends. `start` runs it once; `send` and the Terminal popup run it again when the agent's tmux
+   * pane died under a live conversation (a reboot, a killed tmux server), saying so in the chat.
+   */
+  private async revive(announce: boolean): Promise<void> {
+    const opts = this.launch!
+    this.unsubscribe?.()
+    // A ref saved under an older naming (`golem-<uuid>`) comes back in the app's fixed session: only
+    // resumeId carries continuity, and the stray session, if still up, would break one-session-per-app.
+    if (this.ref && this.ref.session !== opts.session) {
+      await this.harness.kill(this.ref)
+      this.ref = { ...this.ref, session: opts.session, window: opts.window }
+    }
+    // A conversation saved before windows existed owned the whole session: pin it to its window first.
+    if (this.ref && !this.ref.window && opts.window) this.ref = (await this.harness.adoptWindow?.(this.ref, opts.window)) ?? this.ref
+    // A dead agent whose transcript is gone (claude deletes old ones) cannot be resumed: start a fresh
+    // conversation with the charter, under a new resume id, instead of failing on the stale one.
+    if (this.ref && this.harness.resumable && !(await this.harness.alive?.(this.ref)) && !(await this.harness.resumable(this.ref, opts))) this.ref = undefined
+    // Whoever starts in a window owns it. A previous occupant without a live Session (parked before the
+    // last restart, never resumed since) still holds `session:window` in tmux; it resumes through its own
+    // ref later, so clearing the window here loses nothing and spares spawn the "already exists" error.
+    if (!this.ref && opts.window) await this.harness.kill({ harness: this.agent, session: opts.session, cwd: this.cwd, window: opts.window })
+    this.ref = this.ref ? await this.harness.resume(this.ref, opts) : await this.harness.spawn(this.cwd, this.opts.instructions ?? builderInstructions(this.cwd), opts)
     this.unsubscribe = this.harness.onTurnEnd(this.ref, (event) => {
       if (event.session_id) this.ref!.resumeId = event.session_id // codex adopts its thread id from the first turn end
       this.turnEnded?.()
     }, opts)
+    if (announce) this.emit({ type: 'message', text: `The ${this.opts.window === 'chat' ? 'assistant' : 'builder'}'s terminal had stopped, so I brought it back.` })
+  }
+
+  /** The agent's tmux pane is up and running the agent; true when there is no ref to ask about. */
+  async alive(): Promise<boolean> { return !this.ref || !this.harness.alive || this.harness.alive(this.ref) }
+
+  /** Revives a started backend whose pane died; one that never started resumes through `start`. */
+  private async ensureAlive(): Promise<void> {
+    if (this.launch && !(await this.alive())) await this.revive(true)
   }
 
   async send(text: string): Promise<void> {
@@ -156,7 +178,15 @@ export class TmuxBackend implements SessionBackend {
     // ponytail: the next turn end is taken as this message's; a launch-prompt turn still running when
     // the first message lands ends it early. The reply still arrives via `golem say` either way.
     const done = new Promise<void>((resolve) => { this.turnEnded = resolve })
-    try { await this.harness.send(this.ref!, text) } catch (error) { this.turnEnded = undefined; throw error }
+    try {
+      await this.ensureAlive()
+      // The pane can still die between the check and the typing: bring it back once and type again.
+      try { await this.harness.send(this.ref!, text) } catch (error) {
+        if (await this.alive()) throw error
+        await this.revive(true)
+        await this.harness.send(this.ref!, text)
+      }
+    } catch (error) { this.turnEnded = undefined; throw error }
     await done
     this.turnEnded = undefined
   }
@@ -190,12 +220,13 @@ export class TmuxBackend implements SessionBackend {
 
   /** The live tmux screen, for the Terminal popup: undefined until the agent has been spawned or resumed. */
   pane(): PaneAccess | undefined {
-    const { harness, ref } = this
-    if (!ref || !harness.openPane) return undefined
+    const { harness } = this
+    if (!this.ref || !harness.openPane) return undefined
     return {
-      open: (onFrame) => harness.openPane!(ref, { onFrame }),
-      snapshot: () => harness.paneSnapshot?.(ref) ?? Promise.resolve(''),
-      input: (input) => harness.paneInput?.(ref, input) ?? Promise.reject(new Error('harness cannot take pane input')),
+      // A dead pane is brought back before it is shown: the popup never opens on `[pane gone]`.
+      open: async (onFrame) => { await this.ensureAlive(); return harness.openPane!(this.ref!, { onFrame }) },
+      snapshot: () => harness.paneSnapshot?.(this.ref!) ?? Promise.resolve(''),
+      input: (input) => harness.paneInput?.(this.ref!, input) ?? Promise.reject(new Error('harness cannot take pane input')),
     }
   }
 }

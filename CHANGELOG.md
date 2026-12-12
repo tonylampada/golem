@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.23
+
+- Fix: an agent whose tmux pane died (a reboot, a killed tmux) comes back on its own. Its next message resumes the same conversation in a new pane before typing, and a pane that dies mid-send is brought back once and typed again; the Terminal popup does the same before it opens, so it never shows `[pane gone]` for an agent that can return. The chat says "the builder's terminal had stopped, so I brought it back", and a conversation whose agent is down reads `stopped` instead of `ready` until then.
+
 ## 0.2.22
 
 - Fix: after upgrading golem-kit under pnpm, a claude or codex agent left running kept calling its turn-end hook at the old versioned store path (`node_modules/.pnpm/golem-kit@X/…`), which the upgrade deleted. Every turn end failed with MODULE_NOT_FOUND, so the chat waited on a turn that never ended and the next message sat until someone pressed Stop. The hook and the codex notify relay are now installed by the project's `node_modules/golem-kit` link, which follows upgrades.
