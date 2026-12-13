@@ -38,8 +38,8 @@ test('config: icon is an optional path, title defaults to Golem', async () => {
     writeFileSync(join(root, 'golem.config.ts'), `export default ${JSON.stringify(fields)}\n`)
     return loadAppConfig(root)
   }
-  assert.equal((await load({ title: 'Isaac HUD', icon: 'art/isaac.png' })).icon, 'art/isaac.png')
-  assert.equal((await load({ title: 'Isaac HUD' })).icon, undefined)
+  assert.equal((await load({ title: 'Field Notes', icon: 'art/notes.png' })).icon, 'art/notes.png')
+  assert.equal((await load({ title: 'Field Notes' })).icon, undefined)
   assert.equal((await load({})).title, 'Golem')
   await assert.rejects(load({ icon: 42 }), /icon must be a nonempty path to a square PNG/)
   await assert.rejects(load({ title: '  ' }), /title must be a nonempty string/)

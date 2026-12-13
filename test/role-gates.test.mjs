@@ -8,11 +8,11 @@ import { createAppBackend } from '../src/backend/http.ts'
 import { brainVisible, visibleScreens } from '../src/browser/roles.ts'
 import { fixtureApp } from './fixtures/app.mjs'
 
-// A clinic where the therapist reads the timeline but not the brain: `brain.roles`, per-screen
+// A club where the coach reads the timeline but not the brain: `brain.roles`, per-screen
 // `roles` and `changes.watch` keep a role out of what the app did not give it.
 const roles = [
   { id: 'family', label: 'Family' },
-  { id: 'therapist', label: 'Therapist' },
+  { id: 'coach', label: 'Coach' },
   { id: 'admin', label: 'Admin', manages: true },
 ]
 
@@ -54,11 +54,11 @@ test('brain.roles: a role outside the list gets 403 on every brain route, a list
       return person
     }
     const family = await join_('family', 'Fran Family', 'family@example.test')
-    const therapist = await join_('therapist', 'Theo Therapist', 'therapist@example.test')
+    const coach = await join_('coach', 'Cora Coach', 'coach@example.test')
     const routes = ['/api/brain/index', '/api/brain/list', '/api/brain/read?path=index.md', '/api/brain/search?q=family', '/api/brain/events']
 
-    for (const route of routes) assert.equal((await therapist.get(route)).status, 403, route)
-    assert.deepEqual((await therapist.get('/api/brain/read?path=index.md')).body, { error: 'Your account may not read the brain.' })
+    for (const route of routes) assert.equal((await coach.get(route)).status, 403, route)
+    assert.deepEqual((await coach.get('/api/brain/read?path=index.md')).body, { error: 'Your account may not read the brain.' })
     for (const route of routes) assert.equal((await family.get(route)).status, 200, route)
     assert.match((await family.get('/api/brain/read?path=index.md')).body.text, /About the family/)
     assert.equal((await admin.get('/api/brain/list')).status, 200)
@@ -84,9 +84,9 @@ test('brain: true keeps the brain open to everyone signed in; brain.roles must n
 })
 
 test('the shell lists a screen with roles only to someone holding one, and the Brain item likewise', () => {
-  const screens = [{ id: 'timeline', label: 'Timeline' }, { id: 'potty', label: 'Potty', roles: ['family', 'therapist'] }, { id: 'billing', label: 'Billing', roles: ['family'] }]
+  const screens = [{ id: 'timeline', label: 'Timeline' }, { id: 'potty', label: 'Potty', roles: ['family', 'coach'] }, { id: 'billing', label: 'Billing', roles: ['family'] }]
   const as = (...held) => ({ user: { roles: held } })
-  assert.deepEqual(visibleScreens(screens, as('therapist')).map((one) => one.id), ['timeline', 'potty'])
+  assert.deepEqual(visibleScreens(screens, as('coach')).map((one) => one.id), ['timeline', 'potty'])
   assert.deepEqual(visibleScreens(screens, as('family')).map((one) => one.id), ['timeline', 'potty', 'billing'])
   assert.deepEqual(visibleScreens(screens, as()).map((one) => one.id), ['timeline'])
   // Before `me` arrives, and signed out, only the screens without roles.
@@ -97,7 +97,7 @@ test('the shell lists a screen with roles only to someone holding one, and the B
   assert.equal(brainVisible(undefined, as('family')), false)
   assert.equal(brainVisible(false, as('family')), false)
   assert.equal(brainVisible({ roles: ['family'] }, as('family')), true)
-  assert.equal(brainVisible({ roles: ['family'] }, as('therapist')), false)
+  assert.equal(brainVisible({ roles: ['family'] }, as('coach')), false)
   assert.equal(brainVisible({ roles: ['family'] }, undefined), false)
 })
 

@@ -266,7 +266,7 @@ The roles above are the default. A role with `manages: true` may invite, change 
 // golem.config.ts
 export default {
   title: 'Clinic',
-  accounts: { roles: [{ id: 'family', label: 'Family' }, { id: 'therapist', label: 'Therapist' }, { id: 'admin', label: 'Admin', manages: true }] },
+  accounts: { roles: [{ id: 'family', label: 'Family' }, { id: 'coach', label: 'Coach' }, { id: 'admin', label: 'Admin', manages: true }] },
   brain: { roles: ['family', 'admin'] }, // `brain: true` is everyone signed in
   chat: { provider: 'tmux', roles: ['family', 'admin'] },
 }
