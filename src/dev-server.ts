@@ -401,8 +401,14 @@ async function handleApi(
     if (accounts && !accounts.config.guests && principal.kind === 'anonymous') return json(response, 401, { error: 'Sign in to use speech to text.' });
     let audio;
     try { audio = await audioBody(request); } catch (error) { return json(response, 413, { error: error instanceof Error ? error.message : 'The recording is too large' }); }
-    try { return json(response, 200, { text: await transcribe(speech, audio, String(request.headers['content-type'] ?? '')) }); }
-    catch (error) { return json(response, 502, { error: error instanceof Error ? error.message : 'Speech to text failed' }); }
+    // The browser aborts a live chunk it has outrun; closing here before the answer is that abort, and
+    // it goes on to the speech service so a dropped question stops costing it anything.
+    const gone = new AbortController();
+    const hangUp = () => { if (!response.writableEnded) gone.abort(); };
+    response.on('close', hangUp);
+    try { return json(response, 200, { text: await transcribe(speech, audio, String(request.headers['content-type'] ?? ''), gone.signal) }); }
+    catch (error) { return gone.signal.aborted ? undefined : json(response, 502, { error: error instanceof Error ? error.message : 'Speech to text failed' }); }
+    finally { response.off('close', hangUp); }
   }
   if (url.pathname === '/api/chat') {
     if (request.method === 'GET') {

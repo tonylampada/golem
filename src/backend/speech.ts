@@ -8,8 +8,10 @@ const base = (config: SpeechConfig) =>
 /**
  * Recorded audio to text through whatever service the app configured. Both providers take the same
  * multipart shape, so the only real difference is the path, the key and the model field.
+ * `signal` is the caller no longer wanting the answer: a live dictation asks about every second and a
+ * half of speech and drops the questions it has outrun, and the service should stop working on those.
  */
-export async function transcribe(config: SpeechConfig, audio: Buffer, mime: string): Promise<string> {
+export async function transcribe(config: SpeechConfig, audio: Buffer, mime: string, signal?: AbortSignal): Promise<string> {
   const form = new FormData()
   form.set('file', new Blob([new Uint8Array(audio)], { type: mime || 'application/octet-stream' }), filename(mime))
   if (config.language) form.set('language', config.language)
@@ -23,7 +25,7 @@ export async function transcribe(config: SpeechConfig, audio: Buffer, mime: stri
   const url = `${base(config)}${config.provider === 'whisper' ? '/transcribe' : '/audio/transcriptions'}`
   let response: Response
   try {
-    response = await fetch(url, { method: 'POST', body: form, headers, signal: AbortSignal.timeout(TIMEOUT) })
+    response = await fetch(url, { method: 'POST', body: form, headers, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) : AbortSignal.timeout(TIMEOUT) })
   } catch (error) {
     throw new Error(`The speech service did not answer (${message(error)}).`)
   }

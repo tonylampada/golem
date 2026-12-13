@@ -25,8 +25,6 @@ const Brain = (GolemUI as unknown as { Brain?: (props: { config: { title: string
 type ShellSetting = (props: { icon: ReactNode; label: string; on?: boolean; onClick: () => void }) => ReactNode
 type ShellIcon = (props: { name: 'user' | 'wrench' }) => ReactNode
 const { Setting: ShellSetting, Icon: ShellIcon } = Shell as unknown as { Setting?: ShellSetting; Icon?: ShellIcon }
-// `transcribe` is golem-ui's microphone slot, after 0.2.1: with an older one installed the prop is ignored.
-const ChatPanel = Chat as unknown as (props: ComponentProps<typeof Chat> & { transcribe?: (audio: Blob) => Promise<string> }) => ReactNode
 const ShellFrame = Shell as unknown as (props: Omit<ComponentProps<typeof Shell>, 'config'> & {
   config: ComponentProps<typeof Shell>['config'] & { menu?: { id: string; label: string; icon?: string }[]; activeId?: string; chatOpen?: boolean }
   settings?: ReactNode
@@ -175,9 +173,9 @@ export function App() {
           {terminal && session && !chatting && <Terminal session={session} onClose={() => setTerminal(false)} />}
           {error && <p className="golem-browser-error px-4 pt-3 text-sm text-red-700">{error}</p>}
           {session && (chatting
-            ? <><div className="min-h-0 flex-1"><ChatPanel key={session} config={{ agentName: 'Assistant', emptyState: 'Ask about or update what you can see in this app.' }} adapters={chatAdapters} {...speaking} /></div>{offers}{source && !sourceShown && <SourceReturn source={source} onShow={() => setSourceShown(true)} />}</>
+            ? <><div className="min-h-0 flex-1"><Chat key={session} config={{ agentName: 'Assistant', emptyState: 'Ask about or update what you can see in this app.' }} adapters={chatAdapters} {...speaking} /></div>{offers}{source && !sourceShown && <SourceReturn source={source} onShow={() => setSourceShown(true)} />}</>
             // A terminal agent's offers (`./golem show`) land in the same panel under its chat.
-            : <><div className="min-h-0 flex-1"><ChatPanel key={kind} config={{ agentName: `Golem ${agentNames[sessionBackend ?? 'codex'] ?? sessionBackend}`, emptyState: kind === 'builder' ? `Ask ${agentNames[sessionBackend ?? 'codex'] ?? sessionBackend} to build or change this app.` : 'Ask about this app.' }} adapters={chatAdapters} attach={attachFiles} {...speaking} /></div>{offers}</>)}
+            : <><div className="min-h-0 flex-1"><Chat key={kind} config={{ agentName: `Golem ${agentNames[sessionBackend ?? 'codex'] ?? sessionBackend}`, emptyState: kind === 'builder' ? `Ask ${agentNames[sessionBackend ?? 'codex'] ?? sessionBackend} to build or change this app.` : 'Ask about this app.' }} adapters={chatAdapters} attach={attachFiles} {...speaking} /></div>{offers}</>)}
         </div>
       )}
       canvas={

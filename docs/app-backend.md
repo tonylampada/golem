@@ -135,7 +135,9 @@ line, but a service that is down never stops the app from booting. `openai` post
 
 The recording goes to `POST /api/speech/transcribe` as raw bytes with its own `Content-Type`, capped at
 15 MB and answering `{ text }` or `{ error }`; it takes the same origin and session checks as a record
-write. Without `speech` in `golem.config.ts` the route answers 404 and the composer shows no microphone.
+write. The composer dictates live: while a person speaks it posts a 16 kHz mono `audio/wav` of the last
+seconds about every 1.5 s, one request at a time and never retried, then the whole take once when they
+stop. A request the browser aborts is dropped at the speech service too. Without `speech` in `golem.config.ts` the route answers 404 and the composer shows no microphone.
 
 ## Knowledge files
 

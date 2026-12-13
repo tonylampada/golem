@@ -383,9 +383,14 @@ export const brain = {
   },
 }
 
-/** golem-ui's `Transcriber`: the recording goes to the app's own speech route, whatever is behind it. */
-export const transcribeAudio = async (audio: Blob): Promise<string> => {
-  const response = await fetch('/api/speech/transcribe', { method: 'POST', body: audio, headers: { 'Content-Type': audio.type || 'audio/webm' } })
+/**
+ * golem-ui's `Transcriber`: the recording goes to the app's own speech route, whatever is behind it.
+ * Since golem-ui 0.3.0 that is a 16 kHz WAV, once per live chunk of a take and once for the whole of
+ * it, and `signal` aborts an answer nobody is waiting for (a discarded take, a preview the final text
+ * overtook). The abort reaches the speech service: the server drops its own request when this one closes.
+ */
+export const transcribeAudio = async (audio: Blob, options?: { signal?: AbortSignal }): Promise<string> => {
+  const response = await fetch('/api/speech/transcribe', { method: 'POST', body: audio, headers: { 'Content-Type': audio.type || 'audio/wav' }, signal: options?.signal })
   const body = await response.json().catch(() => ({})) as { text?: string; error?: string }
   if (!response.ok) throw new Error(body.error ?? `Speech to text failed (${response.status})`)
   return body.text ?? ''

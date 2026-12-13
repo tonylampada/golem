@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- The chat composer is golem-ui 0.3.0's bottom sheet: one line at rest (paperclip, field, mic, send), a grabber that drags it to any height, and dictation that writes live into the same field. ✕ discards the take, ■ keeps the text for editing, ↑ sends. Needs golem-ui 0.3.0.
+- Speech to text follows the new dictation. `POST /api/speech/transcribe` now receives 16 kHz mono `audio/wav` (forwarded to the speech service as `audio.wav`): the last seconds about every 1.5 s while the person speaks, one request at a time and never retried, then the whole take once. A request the browser aborts (a discarded take, a preview the final text overtook) is aborted at the speech service too instead of running out its 60 s. `speech` in `golem.config.ts` is unchanged; a whisper server that decoded webm must also decode WAV (faster-whisper does).
+- The paperclip's upload row sits inside the sheet and opens from the composer's paperclip; attaching and pasting a screenshot work as before.
+- The composer's words stay golem-ui's English defaults: golem has no setting for them yet.
+
 ## 0.2.22
 
 - Fix: after upgrading golem-kit under pnpm, a claude or codex agent left running kept calling its turn-end hook at the old versioned store path (`node_modules/.pnpm/golem-kit@X/…`), which the upgrade deleted. Every turn end failed with MODULE_NOT_FOUND, so the chat waited on a turn that never ended and the next message sat until someone pressed Stop. The hook and the codex notify relay are now installed by the project's `node_modules/golem-kit` link, which follows upgrades.
